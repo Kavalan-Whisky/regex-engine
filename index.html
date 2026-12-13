@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正則表達式引擎 Regex Engine — Thompson NFA 視覺化</title>
+<style>
+:root{--bg:#0f1420;--card:#1a2233;--card2:#222d45;--text:#e8edf7;--muted:#9aa7c2;--accent:#5eead4;--accent2:#fbbf24;--bad:#f87171;--good:#4ade80;--border:#33415e}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+header{padding:20px 16px 8px;max-width:980px;margin:auto}h1{margin:0;font-size:1.55rem}h1 .en{color:var(--accent);font-size:1rem;font-weight:600}
+.sub{color:var(--muted);margin:.35em 0 0}
+main{max-width:980px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px}
+.card h2{margin:0 0 10px;font-size:1.05rem}
+label{display:block;font-size:.85rem;color:var(--muted);margin:8px 0 4px}
+input[type=text],select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-size:1.05rem;font-family:ui-monospace,Menlo,Consolas,monospace}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{padding:9px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);cursor:pointer;font-size:.95rem;min-height:44px}
+button:active{transform:scale(.98)}button.primary{background:var(--accent);color:#06251f;border-color:transparent;font-weight:700}
+button.preset{font-family:ui-monospace,monospace;font-size:.85rem;padding:7px 10px;min-height:38px}
+.verdict{font-size:1.15rem;font-weight:800;padding:10px 12px;border-radius:10px;margin-top:10px}
+.verdict.ok{background:rgba(74,222,128,.14);color:var(--good);border:1px solid var(--good)}
+.verdict.no{background:rgba(248,113,113,.12);color:var(--bad);border:1px solid var(--bad)}
+.verdict.err{background:rgba(251,191,36,.12);color:var(--accent2);border:1px solid var(--accent2)}
+.native{color:var(--muted);font-size:.92rem;margin-top:6px}
+#tape{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0;font-family:ui-monospace,monospace}
+.cell{min-width:34px;text-align:center;padding:7px 4px;border:1px solid var(--border);border-radius:8px;background:var(--card2);font-size:1rem}
+.cell.done{opacity:.45}.cell.cur{border-color:var(--accent2);color:var(--accent2);font-weight:800;box-shadow:0 0 0 2px rgba(251,191,36,.35)}
+.cell.end{color:var(--muted);font-size:.8rem}
+#svgWrap{overflow-x:auto;background:#121a2b;border:1px solid var(--border);border-radius:12px}
+svg{display:block}
+.state circle{fill:#243252;stroke:#7d90b8;stroke-width:1.6}
+.state.active circle{fill:#0d4f43;stroke:var(--accent);stroke-width:3}
+.state text{fill:var(--text);font-size:12px;text-anchor:middle;dominant-baseline:central;font-family:ui-monospace,monospace}
+.state .ring{fill:none;stroke:#7d90b8;stroke-width:1.4}
+.state.active .ring{stroke:var(--accent)}
+.edge{stroke:#7d90b8;stroke-width:1.4;fill:none;marker-end:url(#arrow)}
+.edge.eps{stroke-dasharray:4 3;stroke:#5b6f96}
+.elabel{fill:var(--accent2);font-size:12px;text-anchor:middle;font-family:ui-monospace,monospace;paint-order:stroke;stroke:#121a2b;stroke-width:3}
+pre{background:#121a2b;border:1px solid var(--border);border-radius:12px;padding:12px;overflow-x:auto;font-size:.88rem;margin:0}
+table{border-collapse:collapse;width:100%;font-size:.88rem}td,th{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;font-family:ui-monospace,monospace}
+.note{color:var(--muted);font-size:.9rem}.note b{color:var(--text)}
+code{font-family:ui-monospace,monospace;background:var(--card2);padding:1px 6px;border-radius:6px;color:var(--accent)}
+footer{max-width:980px;margin:auto;padding:0 16px 34px;color:var(--muted);font-size:.82rem}
+@media(min-width:760px){.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🧩 正則表達式引擎 <span class="en">Regex Engine</span></h1>
+<p class="sub">自己動手寫的引擎：Parser → Thompson NFA 建構 → ε-closure 模擬。輸入 pattern 與字串，看 NFA 如何一步步吃字元。</p>
+</header>
+<main>
+<section class="card">
+<h2>1️⃣ 輸入 Pattern 與測試字串</h2>
+<div class="row" id="presets"></div>
+<label for="pattern">正則表達式 Pattern</label>
+<input type="text" id="pattern" value="(ab|a)*b" autocomplete="off" spellcheck="false">
+<label for="text">測試字串</label>
+<input type="text" id="text" value="aababaab" autocomplete="off" spellcheck="false">
+<label for="mode">比對模式</label>
+<select id="mode">
+<option value="full">完整比對（整串都要符合，類似 ^(?:pattern)$）</option>
+<option value="search">搜尋比對（任一子字串符合即可，類似 RegExp.test）</option>
+</select>
+<div id="verdict" class="verdict ok"></div>
+<div class="native" id="nativeCmp"></div>
+</section>
+
+<section class="card">
+<h2>2️⃣ 逐步模擬（ε-closure 狀態集合）</h2>
+<div class="row">
+<button id="btnReset">⏮ 回到開頭</button>
+<button id="btnPrev">◀ 上一步</button>
+<button id="btnNext" class="primary">下一步 ▶</button>
+<button id="btnPlay">▶ 自動播放</button>
+<span id="stepInfo" class="note"></span>
+</div>
+<div id="tape"></div>
+<div id="svgWrap"></div>
+<p class="note">綠色亮起的狀態 = 目前的 active 集合（已做 ε-closure）。虛線邊是 ε 轉移（不吃字元），實線邊標示要吃的字元／字元類別。雙圈是接受狀態，箭頭指向的是起始狀態。</p>
+</section>
+
+<div class="grid2">
+<section class="card">
+<h2>3️⃣ 語法樹 AST</h2>
+<pre id="ast"></pre>
+</section>
+<section class="card">
+<h2>4️⃣ NFA 轉移表</h2>
+<div style="overflow-x:auto"><table id="transTable"></table></div>
+</section>
+</div>
+
+<section class="card">
+<h2>📐 支援範圍（誠實聲明）</h2>
+<p class="note"><b>支援：</b>字面字元、<code>.</code>（任意字元，不含換行）、<code>*</code> <code>+</code> <code>?</code> 量詞、<code>|</code> 交替、<code>()</code> 群組、字元類別 <code>[abc]</code> <code>[^abc]</code> <code>[a-z]</code>、跳脫 <code>\d \w \s \D \W \S \n \t \r</code> 與跳脫特殊字元（如 <code>\.</code> <code>\*</code>）、錨點 <code>^</code> <code>$</code>（僅字串開頭／結尾，非多行模式）。</p>
+<p class="note"><b>不支援：</b>反向參照（backreferences，如 <code>\1</code>）、前瞻／後顧（lookahead / lookbehind，如 <code>(?=…)</code>）、<code>{m,n}</code> 量詞、非貪婪量詞（<code>*?</code>）、具名群組、flags（如 <code>i</code>、<code>m</code>）、Unicode 屬性跳脫（<code>\p{…}</code>）。這些功能需要回溯或額外機制，純 Thompson NFA 模擬做不到——這正是本頁想示範的取捨：NFA 模擬保證線性時間、不會 catastrophic backtracking，但表達力較弱。</p>
+<p class="note">模擬方式：在每個位置維護一組 active 狀態，先做 ε-closure，再用下一個字元推進。因為同時追蹤所有可能路徑，不需要回溯。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途的互動示範，自製引擎僅支援頁面所列子集，結果可能與正式正則表達式函式庫不同；請勿用於正式環境的輸入驗證或安全判斷。所有運算皆在本機瀏覽器執行，不蒐集任何資料。</p>
+</footer>
+<script>
+'use strict';
+/* ============ Parser ============ */
+function parse(pattern){
+  let i=0;
+  const peek=()=>pattern[i];
+  function err(msg){throw new Error('語法錯誤（位置 '+i+'）：'+msg);}
+  function parseAlt(){
+    const branches=[parseConcat()];
+    while(peek()==='|'){i++;branches.push(parseConcat());}
+    return branches.length===1?branches[0]:{type:'alt',branches};
+  }
+  function parseConcat(){
+    const parts=[];
+    while(i<pattern.length&&peek()!==')'&&peek()!=='|')parts.push(parseRepeat());
+    if(parts.length===0)return{type:'empty'};
+    return parts.length===1?parts[0]:{type:'concat',parts};
+  }
+  function parseRepeat(){
+    let atom=parseAtom();
+    while(true){
+      const c=peek();
+      if(c==='*'){i++;atom={type:'star',child:atom};}
+      else if(c==='+'){i++;atom={type:'plus',child:atom};}
+      else if(c==='?'){i++;atom={type:'quest',child:atom};}
+      else break;
+    }
+    return atom;
+  }
+  function parseEscape(inClass){
+    i++; // skip backslash
+    if(i>=pattern.length)err('跳脫字元後面缺少字元');
+    const c=pattern[i++];
+    if('dwsDWS'.includes(c))return{type:'class',negate:false,ranges:[],sets:[c]};
+    if(c==='n')return{type:'char',ch:'\n'};
+    if(c==='t')return{type:'char',ch:'\t'};
+    if(c==='r')return{type:'char',ch:'\r'};
+    if(c>='1'&&c<='9')err('不支援反向參照 \\'+c);
+    if(c==='b'||c==='B')err('不支援 \\'+c+' 邊界斷言');
+    if(c==='p'||c==='P')err('不支援 Unicode 屬性跳脫');
+    return{type:'char',ch:c};
+  }
+  function parseClass(){
+    i++; // [
+    let negate=false;
+    if(peek()==='^'){negate=true;i++;}
+    const ranges=[],sets=[];
+    let first=true;
+    function readClassChar(){
+      if(i>=pattern.length)err('字元類別缺少 ]');
+      if(pattern[i]==='\\'){
+        const node=parseEscape(true);
+        if(node.type==='class'){sets.push(node.sets[0]);return null;}
+        return node.ch;
+      }
+      return pattern[i++];
+    }
+    while(true){
+      if(i>=pattern.length)err('字元類別缺少 ]');
+      if(pattern[i]===']'&&!first){i++;break;}
+      first=false;
+      const lo=readClassChar();
+      if(lo===null)continue;
+      if(pattern[i]==='-'&&pattern[i+1]!==']'&&pattern[i+1]!==undefined){
+        i++; // -
+        const hi=readClassChar();
+        if(hi===null)err('範圍的結尾不能是 \\d/\\w/\\s 類別');
+        if(hi<lo)err('字元範圍起點大於終點：'+lo+'-'+hi);
+        ranges.push([lo,hi]);
+      }else ranges.push([lo,lo]);
+    }
+    return{type:'class',negate,ranges,sets};
+  }
+  function parseAtom(){
+    const c=peek();
+    if(c===undefined)err('pattern 意外結束');
+    if(c==='('){
+      i++;
+      if(pattern[i]==='?')err('不支援 (?:…) / (?=…) 等群組語法');
+      const inner=parseAlt();
+      if(peek()!==')')err('缺少右括號 )');
+      i++;return inner;
+    }
+    if(c==='[')return parseClass();
+    if(c==='.'){i++;return{type:'any'};}
+    if(c==='^'){i++;return{type:'anchor',kind:'start'};}
+    if(c==='$'){i++;return{type:'anchor',kind:'end'};}
+    if(c==='\\')return parseEscape(false);
+    if(c==='*'||c==='+'||c==='?')err('量詞 '+c+' 前面沒有可重複的元素');
+    if(c==='{')err('不支援 {m,n} 量詞');
+    i++;return{type:'char',ch:c};
+  }
+  const ast=parseAlt();
+  if(i<pattern.length)err('多餘的字元：'+pattern[i]);
+  return ast;
+}
+/* ============ Character matching ============ */
+function setMatches(set,ch){
+  const code=ch.charCodeAt(0);
+  let r;
+  if(set==='d'||set==='D')r=code>=48&&code<=57;
+  else if(set==='w'||set==='W')r=(code>=48&&code<=57)||(code>=65&&code<=90)||(code>=97&&code<=122)||ch==='_';
+  else r=' \t\n\r\f\v'.includes(ch);
+  return (set===set.toUpperCase())?!r:r;
+}
+function classMatches(node,ch){
+  let hit=false;
+  for(const[lo,hi]of node.ranges)if(ch>=lo&&ch<=hi){hit=true;break;}
+  if(!hit)for(const s of node.sets)if(setMatches(s,ch)){hit=true;break;}
+  return node.negate?!hit:hit;
+}
+function predMatches(pred,ch){
+  if(pred.kind==='char')return pred.ch===ch;
+  if(pred.kind==='any')return ch!=='\n';
+  if(pred.kind==='class')return classMatches(pred.node,ch);
+  return false;
+}
+function classLabel(node){
+  let s='['+(node.negate?'^':'');
+  for(const[lo,hi]of node.ranges)s+=lo===hi?lo:lo+'-'+hi;
+  for(const set of node.sets)s+='\\'+set;
+  return s+']';
+}
+function predLabel(pred){
+  if(!pred)return'ε';
+  if(pred.kind==='char')return pred.ch===' '?'␣':pred.ch;
+  if(pred.kind==='any')return'.';
+  if(pred.kind==='class')return classLabel(pred.node);
+  if(pred.kind==='anchor')return pred.anchorKind==='start'?'^':'$';
+  return'?';
+}
+/* ============ Thompson NFA construction ============ */
+function buildNFA(ast){
+  const states=[];
+  function newState(){const s={id:states.length,trans:[]};states.push(s);return s;}
+  function eps(from,to){from.trans.push({to:to.id,pred:null});}
+  function build(node){
+    switch(node.type){
+      case 'empty':{const s=newState(),a=newState();eps(s,a);return{start:s,accept:a};}
+      case 'char':case 'any':case 'class':case 'anchor':{
+        const s=newState(),a=newState();
+        const pred=node.type==='char'?{kind:'char',ch:node.ch}
+          :node.type==='any'?{kind:'any'}
+          :node.type==='class'?{kind:'class',node}
+          :{kind:'anchor',anchorKind:node.kind};
+        s.trans.push({to:a.id,pred});return{start:s,accept:a};}
+      case 'concat':{
+        let frag=build(node.parts[0]);
+        for(let k=1;k<node.parts.length;k++){
+          const next=build(node.parts[k]);
+          eps(frag.accept,next.start);
+          frag={start:frag.start,accept:next.accept};
+        }
+        return frag;}
+      case 'alt':{
+        const s=newState(),a=newState();
+        for(const b of node.branches){const f=build(b);eps(s,f.start);eps(f.accept,a);}
+        return{start:s,accept:a};}
+      case 'star':{
+        const s=newState(),a=newState(),f=build(node.child);
+        eps(s,f.start);eps(s,a);eps(f.accept,f.start);eps(f.accept,a);
+        return{start:s,accept:a};}
+      case 'plus':{
+        const s=newState(),a=newState(),f=build(node.child);
+        eps(s,f.start);eps(f.accept,f.start);eps(f.accept,a);
+        return{start:s,accept:a};}
+      case 'quest':{
+        const s=newState(),a=newState(),f=build(node.child);
+        eps(s,f.start);eps(s,a);eps(f.accept,a);
+        return{start:s,accept:a};}
+    }
+    throw new Error('未知 AST 節點：'+node.type);
+  }
+  const frag=build(ast);
+  return{states,start:frag.start.id,accept:frag.accept.id};
+}
+function compile(pattern){
+  const ast=parse(pattern);
+  const nfa=buildNFA(ast);
+  return{pattern,ast,nfa};
+}
+/* ============ Simulation ============ */
+function epsilonClosure(nfa,ids,pos,len){
+  const seen=new Set(ids),stack=[...ids];
+  while(stack.length){
+    const id=stack.pop();
+    for(const t of nfa.states[id].trans){
+      const isEps=!t.pred;
+      const isAnchor=t.pred&&t.pred.kind==='anchor'&&
+        ((t.pred.anchorKind==='start'&&pos===0)||(t.pred.anchorKind==='end'&&pos===len));
+      if((isEps||isAnchor)&&!seen.has(t.to)){seen.add(t.to);stack.push(t.to);}
+    }
+  }
+  return seen;
+}
+function simulate(compiled,str,mode){
+  mode=mode||'full';
+  const nfa=compiled.nfa,len=str.length,steps=[];
+  let active=epsilonClosure(nfa,[nfa.start],0,len);
+  steps.push({pos:0,char:null,active:[...active].sort((a,b)=>a-b),accepted:active.has(nfa.accept)});
+  for(let pos=0;pos<len;pos++){
+    const ch=str[pos],next=new Set();
+    for(const id of active)for(const t of nfa.states[id].trans)
+      if(t.pred&&t.pred.kind!=='anchor'&&predMatches(t.pred,ch))next.add(t.to);
+    if(mode==='search')next.add(nfa.start);
+    active=epsilonClosure(nfa,[...next],pos+1,len);
+    steps.push({pos:pos+1,char:ch,active:[...active].sort((a,b)=>a-b),accepted:active.has(nfa.accept)});
+  }
+  const accepted=mode==='search'?steps.some(s=>s.accepted):active.has(nfa.accept);
+  return{accepted,steps};
+}
+function match(pattern,str){return simulate(compile(pattern),str,'full').accepted;}
+function search(pattern,str){return simulate(compile(pattern),str,'search').accepted;}
+function astToString(node,indent){
+  indent=indent||'';
+  const lines=[];
+  function walk(n,ind){
+    if(n.type==='concat'){lines.push(ind+'concat');n.parts.forEach(p=>walk(p,ind+'  '));}
+    else if(n.type==='alt'){lines.push(ind+'alt (|)');n.branches.forEach(b=>walk(b,ind+'  '));}
+    else if(n.type==='star'||n.type==='plus'||n.type==='quest'){
+      lines.push(ind+n.type+' ('+({star:'*',plus:'+',quest:'?'}[n.type])+')');walk(n.child,ind+'  ');}
+    else if(n.type==='char')lines.push(ind+'char "'+n.ch+'"');
+    else if(n.type==='any')lines.push(ind+'any (.)');
+    else if(n.type==='class')lines.push(ind+'class '+classLabel(n));
+    else if(n.type==='anchor')lines.push(ind+'anchor '+(n.kind==='start'?'^':'$'));
+    else lines.push(ind+n.type);
+  }
+  walk(node,indent);
+  return lines.join('\n');
+}
+/* ============ UI ============ */
+const PRESETS=[
+  {p:'(ab|a)*b',s:'aababaab'},
+  {p:'\\d{3}',s:'123'}, // intentionally unsupported demo? no—replace below
+  {p:'[A-Z][a-z]+',s:'Taipei'},
+  {p:'a+b*c?',s:'aaabbc'},
+  {p:'(cat|dog)s?',s:'dogs'},
+  {p:'[^0-9]+',s:'hello'},
+  {p:'\\w+@\\w+\\.com',s:'bozo@example.com'},
+  {p:'^ab.*z$',s:'abxyz'},
+  {p:'(a|b)*abb',s:'babaabb'},
+];
+PRESETS[1]={p:'\\d\\d\\d-\\d\\d\\d',s:'091-234'};
+const $=id=>document.getElementById(id);
+let current=null,stepIdx=0,timer=null;
+const presetBox=$('presets');
+PRESETS.forEach(pr=>{
+  const b=document.createElement('button');b.className='preset';b.textContent='/'+pr.p+'/';
+  b.addEventListener('click',()=>{$('pattern').value=pr.p;$('text').value=pr.s;run();});
+  presetBox.appendChild(b);
+});
+function layout(nfa){
+  const layer=new Map([[nfa.start,0]]),q=[nfa.start];
+  while(q.length){
+    const id=q.shift();
+    for(const t of nfa.states[id].trans){
+      if(!layer.has(t.to)){layer.set(t.to,layer.get(id)+1);q.push(t.to);}
+    }
+  }
+  let maxL=0;for(const v of layer.values())maxL=Math.max(maxL,v);
+  for(const s of nfa.states)if(!layer.has(s.id))layer.set(s.id,++maxL);
+  const perLayer={};
+  const pos={};
+  for(const s of nfa.states){
+    const l=layer.get(s.id);perLayer[l]=(perLayer[l]||0)+1;
+    pos[s.id]={x:56+l*92,y:44+(perLayer[l]-1)*64,layer:l};
+  }
+  const maxPer=Math.max(...Object.values(perLayer));
+  return{pos,width:112+maxL*92,height:56+maxPer*64};
+}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function renderSVG(){
+  const wrap=$('svgWrap');
+  if(!current){wrap.innerHTML='';return;}
+  const nfa=current.compiled.nfa,{pos,width,height}=layout(nfa);
+  const active=new Set(current.sim.steps[stepIdx].active);
+  let edges='',nodes='';
+  for(const s of nfa.states){
+    for(const t of s.trans){
+      const a=pos[s.id],b=pos[t.to];
+      const dx=b.x-a.x,dy=b.y-a.y;
+      let path,lx,ly;
+      if(s.id===t.to){
+        path='M '+(a.x-10)+' '+(a.y-16)+' C '+(a.x-26)+' '+(a.y-46)+', '+(a.x+26)+' '+(a.y-46)+', '+(a.x+10)+' '+(a.y-16);
+        lx=a.x;ly=a.y-44;
+      }else if(dx>0&&Math.abs(dy)<2){
+        path='M '+(a.x+19)+' '+a.y+' L '+(b.x-21)+' '+b.y;lx=(a.x+b.x)/2;ly=a.y-8;
+      }else{
+        const bend=Math.max(26,Math.abs(dx)*0.28)*(dy>=0?1:-1)||26;
+        const mx=(a.x+b.x)/2,my=(a.y+b.y)/2-bend;
+        path='M '+a.x+' '+a.y+' Q '+mx+' '+my+' '+b.x+' '+b.y;
+        lx=mx;ly=my+ (dy>=0?-4:12);
+      }
+      edges+='<path class="edge'+(t.pred?'':' eps')+'" d="'+path+'"/>'
+        +'<text class="elabel" x="'+lx+'" y="'+ly+'">'+esc(predLabel(t.pred))+'</text>';
+    }
+  }
+  const sp=pos[nfa.start];
+  edges+='<path class="edge" d="M '+(sp.x-44)+' '+sp.y+' L '+(sp.x-21)+' '+sp.y+'"/>';
+  for(const s of nfa.states){
+    const p=pos[s.id];
+    nodes+='<g class="state'+(active.has(s.id)?' active':'')+'" data-state="'+s.id+'">'
+      +'<circle cx="'+p.x+'" cy="'+p.y+'" r="18"/>'
+      +(s.id===nfa.accept?'<circle class="ring" cx="'+p.x+'" cy="'+p.y+'" r="13.5"/>':'')
+      +'<text x="'+p.x+'" y="'+p.y+'">q'+s.id+'</text></g>';
+  }
+  wrap.innerHTML='<svg width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="NFA 狀態圖">'
+    +'<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 z" fill="#7d90b8"/></marker></defs>'
+    +edges+nodes+'</svg>';
+}
+function renderTape(){
+  const str=$('text').value,step=current?current.sim.steps[stepIdx]:null;
+  let html='';
+  for(let k=0;k<str.length;k++){
+    const cls=step?(k<step.pos?'done':k===step.pos?'cur':''):'';
+    html+='<span class="cell '+cls+'">'+esc(str[k]===' '?'␣':str[k])+'</span>';
+  }
+  html+='<span class="cell end'+(step&&step.pos===str.length?' cur':'')+'">結尾</span>';
+  $('tape').innerHTML=html||'<span class="cell end">（空字串）</span>';
+  if(step)$('stepInfo').textContent='步驟 '+stepIdx+' / '+(current.sim.steps.length-1)
+    +'・已讀 '+step.pos+' 字元・active 狀態 { '+step.active.map(id=>'q'+id).join(', ')+' }'
+    +(step.accepted?'・含接受狀態 ✓':'');
+}
+function renderTable(){
+  const nfa=current.compiled.nfa;
+  let html='<tr><th>狀態</th><th>轉移</th></tr>';
+  for(const s of nfa.states){
+    const trs=s.trans.map(t=>esc(predLabel(t.pred))+' → q'+t.to).join('；')||'（無）';
+    html+='<tr><td>q'+s.id+(s.id===nfa.start?'（起始）':'')+(s.id===nfa.accept?'（接受）':'')+'</td><td>'+trs+'</td></tr>';
+  }
+  $('transTable').innerHTML=html;
+}
+function run(){
+  stopPlay();
+  const pattern=$('pattern').value,str=$('text').value,mode=$('mode').value;
+  const verdict=$('verdict');
+  try{
+    const compiled=compile(pattern);
+    const sim=simulate(compiled,str,mode);
+    current={compiled,sim};stepIdx=0;
+    verdict.className='verdict '+(sim.accepted?'ok':'no');
+    verdict.textContent=sim.accepted?'✅ 接受（Accept）— 字串符合 pattern':'❌ 拒絕（Reject）— 字串不符合 pattern';
+    let nativeText='';
+    try{
+      const re=mode==='full'?new RegExp('^(?:'+pattern+')$'):new RegExp(pattern);
+      const native=re.test(str);
+      nativeText='原生 RegExp 結果：'+(native?'接受':'拒絕')+(native===sim.accepted?'（與自製引擎一致 ✓）':'（⚠️ 與自製引擎不同）');
+    }catch(e){nativeText='原生 RegExp 無法編譯此 pattern：'+e.message;}
+    $('nativeCmp').textContent=nativeText+'・NFA 共 '+compiled.nfa.states.length+' 個狀態';
+    $('ast').textContent=astToString(compiled.ast);
+    renderTable();
+  }catch(e){
+    current=null;
+    verdict.className='verdict err';
+    verdict.textContent='⚠️ '+e.message;
+    $('nativeCmp').textContent='';
+    $('ast').textContent='（無法解析）';
+    $('transTable').innerHTML='';
+    $('stepInfo').textContent='';
+  }
+  renderTape();renderSVG();
+}
+function setStep(n){
+  if(!current)return;
+  stepIdx=Math.max(0,Math.min(current.sim.steps.length-1,n));
+  renderTape();renderSVG();
+}
+function stopPlay(){if(timer){clearInterval(timer);timer=null;$('btnPlay').textContent='▶ 自動播放';}}
+$('btnNext').addEventListener('click',()=>setStep(stepIdx+1));
+$('btnPrev').addEventListener('click',()=>setStep(stepIdx-1));
+$('btnReset').addEventListener('click',()=>setStep(0));
+$('btnPlay').addEventListener('click',()=>{
+  if(timer){stopPlay();return;}
+  if(!current)return;
+  if(stepIdx>=current.sim.steps.length-1)stepIdx=0;
+  $('btnPlay').textContent='⏸ 暫停';
+  timer=setInterval(()=>{
+    if(stepIdx>=current.sim.steps.length-1){stopPlay();return;}
+    setStep(stepIdx+1);
+  },750);
+});
+['pattern','text'].forEach(id=>$(id).addEventListener('input',run));
+$('mode').addEventListener('change',run);
+run();
+window.__app={parse,compile,buildNFA,simulate,match,search,epsilonClosure,classMatches,setMatches,predMatches,astToString,PRESETS,
+  getCurrent:()=>current,setStep,run};
+</script>
+</body>
+</html>
